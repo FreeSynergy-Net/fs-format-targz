@@ -1,0 +1,255 @@
+//! Pattern: none (test). The reader of a tar.gz is the first line against a hostile archive: every refusal has a row, and nothing is
+//! written anywhere (the visitor only collects what it was given).
+
+use std::path::PathBuf;
+
+use fs_format_targz::{Kind, Limits, Refusal, read};
+
+type Seen = Vec<(PathBuf, Kind, Vec<u8>)>;
+
+fn gz_tar(
+    build: impl FnOnce(&mut tar::Builder<flate2::write::GzEncoder<&mut Vec<u8>>>),
+) -> Vec<u8> {
+    let mut raw = Vec::new();
+    let enc = flate2::write::GzEncoder::new(&mut raw, flate2::Compression::fast());
+    let mut b = tar::Builder::new(enc);
+    build(&mut b);
+    b.into_inner().unwrap().finish().unwrap();
+    raw
+}
+
+fn raw_tar(entries: &[(&str, tar::EntryType, &str, &[u8])]) -> Vec<u8> {
+    gz_tar(|b| {
+        for (name, kind, link, data) in entries {
+            let mut h = tar::Header::new_gnu();
+            h.set_entry_type(*kind);
+            h.set_size(data.len() as u64);
+            h.set_mode(0o755);
+            if !link.is_empty() {
+                h.set_link_name(link).unwrap();
+            }
+            h.set_cksum();
+            b.append_data(&mut h, name, *data).unwrap();
+        }
+    })
+}
+
+fn run(bytes: &[u8], name: &str, limits: Limits) -> Result<Seen, Refusal> {
+    let mut seen = Vec::new();
+    read(bytes, name, limits, &|| false, &mut |path, kind, body| {
+        let mut data = Vec::new();
+        std::io::Read::read_to_end(body, &mut data).map_err(Refusal::from)?;
+        seen.push((path.to_owned(), kind, data));
+        Ok(())
+    })?;
+    Ok(seen)
+}
+
+fn refused(result: Result<Seen, Refusal>) -> String {
+    result.expect_err("the archive is refused").to_string()
+}
+
+#[test]
+fn files_and_folders_are_given_in_order_with_their_content() {
+    let bytes = raw_tar(&[
+        ("bin/", tar::EntryType::Directory, "", b""),
+        ("bin/x", tar::EntryType::Regular, "", b"hello"),
+    ]);
+    let seen = run(&bytes, "tasks", Limits::default()).unwrap();
+    assert_eq!(seen.len(), 2);
+    assert_eq!(seen[0].0, PathBuf::from("bin"));
+    assert_eq!(seen[0].1, Kind::Folder);
+    assert_eq!(seen[1].0, PathBuf::from("bin/x"));
+    assert_eq!(seen[1].1, Kind::File { runnable: true });
+    assert_eq!(seen[1].2, b"hello");
+}
+
+#[test]
+fn the_wrapper_folder_named_after_the_package_is_taken_off() {
+    let bytes = raw_tar(&[
+        ("tasks-1.0/", tar::EntryType::Directory, "", b""),
+        ("tasks-1.0/bin/x", tar::EntryType::Regular, "", b"x"),
+    ]);
+    let seen = run(&bytes, "tasks", Limits::default()).unwrap();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].0, PathBuf::from("bin/x"));
+    // a folder that is not named after the package is content, not a wrapper
+    let other = raw_tar(&[("share/y", tar::EntryType::Regular, "", b"y")]);
+    assert_eq!(
+        run(&other, "tasks", Limits::default()).unwrap()[0].0,
+        PathBuf::from("share/y")
+    );
+}
+
+#[test]
+fn archive_made_with_tar_dot_is_accepted() {
+    let bytes = raw_tar(&[
+        ("./", tar::EntryType::Directory, "", b""),
+        ("./bin/x", tar::EntryType::Regular, "", b"x"),
+    ]);
+    let seen = run(&bytes, "tasks", Limits::default()).unwrap();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].0, PathBuf::from("bin/x"));
+}
+
+#[test]
+fn archive_cannot_escape_its_directory() {
+    let bytes = gz_tar(|b| {
+        let mut h = tar::Header::new_gnu();
+        h.set_size(1);
+        h.set_mode(0o644);
+        // write the name bytes directly, the builder API refuses `..`
+        h.as_old_mut().name[..11].copy_from_slice(b"../escaped\0");
+        h.set_cksum();
+        b.append(&h, &b"x"[..]).unwrap();
+    });
+    assert!(refused(run(&bytes, "tasks", Limits::default())).contains("leaves its directory"));
+}
+
+#[test]
+fn a_name_longer_than_the_bound_is_refused() {
+    let long = "a/".repeat(100) + "x";
+    let bytes = raw_tar(&[(long.as_str(), tar::EntryType::Regular, "", b"x")]);
+    let small = Limits {
+        max_name_len: 50,
+        ..Limits::default()
+    };
+    assert!(refused(run(&bytes, "tasks", small)).contains("leaves its directory"));
+    assert!(run(&bytes, "tasks", Limits::default()).is_ok());
+}
+
+#[test]
+fn symlink_and_hard_link_entries_are_refused_and_nothing_after_them_is_given() {
+    for kind in [tar::EntryType::Symlink, tar::EntryType::Link] {
+        let bytes = raw_tar(&[
+            ("lnk", kind, "/etc", b""),
+            ("lnk/pwned", tar::EntryType::Regular, "", b"x"),
+        ]);
+        let mut seen = Vec::new();
+        let result = read(
+            &bytes,
+            "tasks",
+            Limits::default(),
+            &|| false,
+            &mut |p, _, _| {
+                seen.push(p.to_owned());
+                Ok(())
+            },
+        );
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("link or special entry")
+        );
+        assert!(seen.is_empty(), "{seen:?}");
+    }
+}
+
+#[test]
+fn special_entries_are_refused() {
+    for kind in [
+        tar::EntryType::Char,
+        tar::EntryType::Block,
+        tar::EntryType::Fifo,
+    ] {
+        let bytes = raw_tar(&[("dev", kind, "", b"")]);
+        assert!(refused(run(&bytes, "tasks", Limits::default())).contains("link or special entry"));
+    }
+}
+
+/// An archive whose entry says `size` in a PAX record, with a header field of 0 and no data behind.
+fn pax_sized(size: u64) -> Vec<u8> {
+    gz_tar(|b| {
+        let text = size.to_string();
+        b.append_pax_extensions([("size", text.as_bytes())])
+            .unwrap();
+        let mut h = tar::Header::new_ustar();
+        h.set_size(0);
+        h.set_mode(0o644);
+        h.set_cksum();
+        b.append_data(&mut h, "big", std::io::empty()).unwrap();
+    })
+}
+
+#[test]
+fn a_pax_record_cannot_hide_the_size_from_the_limit() {
+    // 5 GiB claimed only in the PAX record: refused by the limit before anything is read for it
+    assert!(
+        refused(run(&pax_sized(5 << 30), "tasks", Limits::default()))
+            .contains("larger than allowed")
+    );
+}
+
+#[test]
+fn more_entries_than_allowed_are_refused() {
+    let many = vec![("d", tar::EntryType::Directory, "", &b""[..]); 11];
+    let limits = Limits {
+        max_entries: 10,
+        ..Limits::default()
+    };
+    assert!(refused(run(&raw_tar(&many), "tasks", limits)).contains("larger than allowed"));
+}
+
+#[test]
+fn the_unpacked_bytes_are_counted_from_the_real_sizes() {
+    let bytes = raw_tar(&[
+        ("a", tar::EntryType::Regular, "", &[0u8; 600][..]),
+        ("b", tar::EntryType::Regular, "", &[0u8; 600][..]),
+    ]);
+    let limits = Limits {
+        max_unpacked: 1000,
+        ..Limits::default()
+    };
+    assert!(refused(run(&bytes, "tasks", limits)).contains("larger than allowed"));
+}
+
+#[test]
+fn only_the_execute_bit_is_carried_never_setuid_or_the_other_bits() {
+    let bytes = gz_tar(|b| {
+        for (name, mode) in [("run", 0o4755), ("plain", 0o600)] {
+            let mut h = tar::Header::new_gnu();
+            h.set_size(1);
+            h.set_mode(mode);
+            h.set_cksum();
+            b.append_data(&mut h, name, &b"x"[..]).unwrap();
+        }
+    });
+    let seen = run(&bytes, "tasks", Limits::default()).unwrap();
+    // the reader gives out only `runnable`: there is no field that could carry a setuid bit
+    assert_eq!(seen[0].1, Kind::File { runnable: true });
+    assert_eq!(seen[1].1, Kind::File { runnable: false });
+}
+
+#[test]
+fn an_offer_taken_back_stops_the_read_between_entries() {
+    let bytes = raw_tar(&[
+        ("a", tar::EntryType::Regular, "", b"x"),
+        ("b", tar::EntryType::Regular, "", b"y"),
+    ]);
+    let calls = std::cell::Cell::new(0);
+    let mut seen = 0;
+    let result = read(
+        &bytes,
+        "tasks",
+        Limits::default(),
+        &|| {
+            calls.set(calls.get() + 1);
+            calls.get() > 2
+        },
+        &mut |_, _, _| {
+            seen += 1;
+            Ok(())
+        },
+    );
+    assert!(matches!(result, Err(Refusal::Cancelled)));
+    assert!(seen < 2);
+}
+
+#[test]
+fn bytes_that_are_not_a_gzip_tar_are_broken_not_a_panic() {
+    for bytes in [&b""[..], b"not gzip at all", &[0x1f, 0x8b, 0x08, 0x00][..]] {
+        let result = run(bytes, "tasks", Limits::default());
+        assert!(result.is_err() || result.unwrap().is_empty());
+    }
+}

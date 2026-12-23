@@ -1,0 +1,18 @@
+[package]
+name = "fs-format-targz"
+description = "The unpacker of the tar.gz format: reads the entries of an archive in memory, bounded (size, entry count, name length), refuses links, special entries and paths that leave the archive; nothing is written to disk. The install of a tar.gz package (its own files, its ledger) is a kind of PackageSystem in fs-os-linux"
+version.workspace = true
+authors.workspace = true
+repository.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = ["freesynergy"]
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+
+[dependencies]
+# Foreign code, wrapped and never forked (pure Rust, no C library).
+tar = "0.4"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
