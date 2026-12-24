@@ -339,7 +339,7 @@ fn common_top(
         return Ok(None);
     }
     // Only a directory named after the package is a wrapper; `bin/` or `share/` alone are content.
-    Ok(top.filter(|t| t.to_str().is_some_and(|t| t.starts_with(name))))
+    Ok(top.filter(|t| t.to_str().is_some_and(|t| is_wrapper(t, name))))
 }
 
 /// What the caller does with one entry: its clean path, its [`Kind`] and, for a file, its content.
@@ -383,20 +383,38 @@ pub fn read(
             return Err(Refusal::LinkOrSpecial);
         }
         // a path below a file, or a file twice, or a file where a folder was: the later entry would replace or hide the earlier one
-        if rel.ancestors().skip(1).any(|up| files.contains(up))
-            || (!folder && (files.contains(&rel) || folders.contains(&rel)))
+        let key = fold(&rel);
+        if key.ancestors().skip(1).any(|up| files.contains(up))
+            || (!folder && (files.contains(&key) || folders.contains(&key)))
         {
             return Err(Refusal::Duplicate);
         }
         if folder {
-            if files.contains(&rel) {
+            if files.contains(&key) {
                 return Err(Refusal::Duplicate);
             }
-            folders.insert(rel.clone());
+            folders.insert(key);
             return visit(&rel, Kind::Folder, &mut std::io::empty());
         }
-        files.insert(rel.clone());
+        files.insert(key);
         let runnable = entry.mode & 0o111 != 0;
         visit(&rel, Kind::File { runnable }, body)
     })
+}
+
+/// The name of the wrapper folder of an archive made for `name`: exactly `name`, or `name-` and a version that starts with a digit
+/// (`tasks-1.0.3`). Never a folder that only STARTS with the name (`tasksevil`, `tasks-evil`).
+fn is_wrapper(folder: &str, name: &str) -> bool {
+    match folder.strip_prefix(name) {
+        Some("") => true,
+        Some(rest) => rest
+            .strip_prefix('-')
+            .is_some_and(|version| version.starts_with(|c: char| c.is_ascii_digit())),
+        None => false,
+    }
+}
+
+/// The path as a case-insensitive file system sees it: two names that differ only in case are one place on Windows and macOS.
+fn fold(path: &Path) -> PathBuf {
+    PathBuf::from(path.to_string_lossy().to_lowercase())
 }

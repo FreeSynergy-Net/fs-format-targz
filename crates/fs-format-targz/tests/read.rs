@@ -389,3 +389,41 @@ fn a_long_name_record_within_its_bound_is_applied() {
     let seen = run(&bytes, "tasks", Limits::default()).unwrap();
     assert_eq!(seen[0].0, PathBuf::from(long));
 }
+
+#[test]
+fn names_that_differ_only_in_case_are_the_same_place() {
+    let bytes = raw_tar(&[
+        ("a/Readme", tar::EntryType::Regular, "", b"1"),
+        ("a/README", tar::EntryType::Regular, "", b"2"),
+    ]);
+    assert!(refused(run(&bytes, "tasks", Limits::default())).contains("twice"));
+    let folder_over = raw_tar(&[
+        ("a/Docs/", tar::EntryType::Directory, "", b""),
+        ("a/docs", tar::EntryType::Regular, "", b"x"),
+    ]);
+    assert!(refused(run(&folder_over, "tasks", Limits::default())).contains("twice"));
+}
+
+#[test]
+fn only_a_folder_named_exactly_after_the_package_is_a_wrapper() {
+    for (folder, wrapped) in [
+        ("tasks", true),
+        ("tasks-1.0.3", true),
+        ("tasksevil", false),
+        ("tasks-evil", false),
+        ("tasks-", false),
+        ("task", false),
+    ] {
+        let bytes = raw_tar(&[
+            (&format!("{folder}/"), tar::EntryType::Directory, "", b""),
+            (&format!("{folder}/bin"), tar::EntryType::Regular, "", b"x"),
+        ]);
+        let seen = run(&bytes, "tasks", Limits::default()).unwrap();
+        let first = &seen.last().unwrap().0;
+        if wrapped {
+            assert_eq!(first, &PathBuf::from("bin"), "{folder}");
+        } else {
+            assert_eq!(first, &PathBuf::from(format!("{folder}/bin")), "{folder}");
+        }
+    }
+}
