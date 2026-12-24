@@ -253,3 +253,70 @@ fn bytes_that_are_not_a_gzip_tar_are_broken_not_a_panic() {
         assert!(result.is_err() || result.unwrap().is_empty());
     }
 }
+
+#[test]
+fn a_stream_that_inflates_past_its_bound_is_refused_whatever_its_headers_say() {
+    // two small files; the whole inflated stream (headers, padding, content) is larger than the bound given
+    let bytes = raw_tar(&[
+        ("a", tar::EntryType::Regular, "", &[0u8; 600][..]),
+        ("b", tar::EntryType::Regular, "", &[0u8; 600][..]),
+    ]);
+    let tight = Limits {
+        max_inflated: 1500,
+        ..Limits::default()
+    };
+    assert!(refused(run(&bytes, "tasks", tight)).contains("larger than allowed"));
+    assert!(run(&bytes, "tasks", Limits::default()).is_ok());
+}
+
+/// A seeded generator: the fuzz row is the same on every run.
+fn next(state: &mut u64) -> u64 {
+    *state ^= *state << 13;
+    *state ^= *state >> 7;
+    *state ^= *state << 17;
+    *state
+}
+
+#[test]
+fn mutated_archives_never_panic_and_never_give_a_path_that_leaves() {
+    let base = raw_tar(&[
+        ("pkg/", tar::EntryType::Directory, "", b""),
+        ("pkg/bin/x", tar::EntryType::Regular, "", b"hello"),
+        ("pkg/share/y", tar::EntryType::Regular, "", &[7u8; 700][..]),
+    ]);
+    let small = Limits {
+        max_unpacked: 1 << 20,
+        max_entries: 100,
+        max_name_len: 200,
+        max_inflated: 1 << 21,
+    };
+    let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+    let (mut accepted, mut refused_count) = (0, 0);
+    for _ in 0..3000 {
+        let mut bytes = base.clone();
+        for _ in 0..=(next(&mut state) % 4) {
+            let at = usize::try_from(next(&mut state) % bytes.len() as u64).unwrap();
+            bytes[at] ^= 1 << (next(&mut state) % 8);
+        }
+        if next(&mut state).is_multiple_of(5) {
+            let keep = usize::try_from(next(&mut state) % bytes.len() as u64).unwrap();
+            bytes.truncate(keep);
+        }
+        match run(&bytes, "pkg", small) {
+            Ok(seen) => {
+                accepted += 1;
+                for (path, _, _) in seen {
+                    assert!(path.is_relative(), "{path:?}");
+                    assert!(
+                        path.components()
+                            .all(|c| matches!(c, std::path::Component::Normal(_))),
+                        "{path:?}"
+                    );
+                }
+            }
+            Err(_) => refused_count += 1,
+        }
+    }
+    assert_eq!(accepted + refused_count, 3000);
+    assert!(refused_count > 0, "the mutations must hit something");
+}

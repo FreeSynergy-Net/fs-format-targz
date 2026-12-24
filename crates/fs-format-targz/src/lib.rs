@@ -29,6 +29,9 @@ pub struct Limits {
     pub max_entries: usize,
     /// The longest path of one entry, in bytes.
     pub max_name_len: usize,
+    /// The most bytes the gzip stream may inflate to (headers, padding and content together): the guard against a stream that inflates
+    /// far beyond what its tar headers say. The default is the unpacked bound plus room for the headers of every allowed entry.
+    pub max_inflated: u64,
 }
 
 impl Default for Limits {
@@ -37,6 +40,8 @@ impl Default for Limits {
             max_unpacked: 4 * 1024 * 1024 * 1024,
             max_entries: 100_000,
             max_name_len: 4096,
+            // 4 GiB of content + 1536 bytes (header and padding) for each of 100 000 entries + 1 MiB of PAX records
+            max_inflated: 4 * 1024 * 1024 * 1024 + 100_000 * 1536 + 1024 * 1024,
         }
     }
 }
@@ -85,7 +90,45 @@ impl std::error::Error for Refusal {}
 
 impl From<std::io::Error> for Refusal {
     fn from(error: std::io::Error) -> Self {
-        Self::Broken(error.to_string())
+        if error
+            .get_ref()
+            .is_some_and(<dyn std::error::Error + Send + Sync>::is::<InflatedTooMuch>)
+        {
+            Self::TooLarge
+        } else {
+            Self::Broken(error.to_string())
+        }
+    }
+}
+
+/// The marker error of [`Bounded`]: the stream inflated past [`Limits::max_inflated`].
+#[derive(Debug)]
+struct InflatedTooMuch;
+
+impl fmt::Display for InflatedTooMuch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("archive is larger than allowed")
+    }
+}
+
+impl std::error::Error for InflatedTooMuch {}
+
+/// Pattern: Guard - a reader that stops with [`InflatedTooMuch`] once more than `left` bytes have come out of it.
+struct Bounded<R> {
+    inner: R,
+    left: u64,
+}
+
+impl<R: Read> Read for Bounded<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        match self.left.checked_sub(n as u64) {
+            Some(left) => {
+                self.left = left;
+                Ok(n)
+            }
+            None => Err(std::io::Error::other(InflatedTooMuch)),
+        }
     }
 }
 
@@ -124,8 +167,11 @@ fn clean(path: &Path, limits: Limits) -> Result<Option<PathBuf>, Refusal> {
     Ok((!out.as_os_str().is_empty()).then_some(out))
 }
 
-fn open(bytes: &[u8]) -> tar::Archive<GzDecoder<&[u8]>> {
-    tar::Archive::new(GzDecoder::new(bytes))
+fn open(bytes: &[u8], limits: Limits) -> tar::Archive<Bounded<GzDecoder<&[u8]>>> {
+    tar::Archive::new(Bounded {
+        inner: GzDecoder::new(bytes),
+        left: limits.max_inflated,
+    })
 }
 
 fn stopped(stop: &dyn Fn() -> bool) -> Result<(), Refusal> {
@@ -145,7 +191,7 @@ fn common_top(
 ) -> Result<Option<OsString>, Refusal> {
     let mut top: Option<OsString> = None;
     let mut seen = Seen::default();
-    for entry in open(bytes).entries()? {
+    for entry in open(bytes, limits).entries()? {
         stopped(stop)?;
         let entry = entry?;
         seen.take(entry.size(), limits)?;
@@ -185,7 +231,7 @@ pub fn read(
 ) -> Result<(), Refusal> {
     let top = common_top(bytes, name, limits, stop)?;
     let mut seen = Seen::default();
-    for entry in open(bytes).entries()? {
+    for entry in open(bytes, limits).entries()? {
         stopped(stop)?;
         let mut entry = entry?;
         seen.take(entry.size(), limits)?;
