@@ -11,3 +11,5 @@ What is left to complete this repo (English; public, no internal notes).
 - [ ] 24.12. A row that the crate builds for `wasm32-unknown-unknown` (the CI gate row)
 - [ ] 24.12. The security entry by NAME in the security list: `fs-format-targz` is a security-class format repo
 - [ ] 24.12. Windows separators and reserved names (`:` `\`, CON, NUL ...) are for the Windows install kind, not this reader
+- [ ] 24.12. `names::hostile` keeps a shorter list of invisible characters than the Unicode category `Cf` (soft hyphen, Arabic number marks, tag characters and others are missed): replace it with `fs_lib_package_spec::is_format_character` (the ONE complete list, second commit of that crate) once the lib is released and indexed; no second copy of the list is written here
+- [x] 24.12. The case folding is documented as simple folding (`str::to_lowercase`), not full Unicode case folding, in `names::fold` (done)
