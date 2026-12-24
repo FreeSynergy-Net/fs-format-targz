@@ -114,6 +114,11 @@ fn a_name_longer_than_the_bound_is_refused() {
         max_name_len: 50,
         ..Limits::default()
     };
+    // a name that needs a long-name record is refused by the size of that record, before it is read
+    assert!(refused(run(&bytes, "tasks", small)).contains("larger than allowed"));
+    // a name that fits the header but is longer than the bound is refused by the path rule
+    let mid = "d/".repeat(30) + "x";
+    let bytes = raw_tar(&[(mid.as_str(), tar::EntryType::Regular, "", b"x")]);
     assert!(refused(run(&bytes, "tasks", small)).contains("leaves its directory"));
     assert!(run(&bytes, "tasks", Limits::default()).is_ok());
 }
@@ -319,4 +324,68 @@ fn mutated_archives_never_panic_and_never_give_a_path_that_leaves() {
     }
     assert_eq!(accepted + refused_count, 3000);
     assert!(refused_count > 0, "the mutations must hit something");
+}
+
+/// A record header of type `kind` (`L` long name, `x` PAX) that CLAIMS `size` bytes, with nothing behind it: the claim is what is tested.
+fn claiming(kind: tar::EntryType, size: u64) -> Vec<u8> {
+    let mut raw = Vec::new();
+    let enc = flate2::write::GzEncoder::new(&mut raw, flate2::Compression::fast());
+    let mut b = tar::Builder::new(enc);
+    let mut h = tar::Header::new_gnu();
+    h.set_entry_type(kind);
+    h.set_size(size);
+    h.set_cksum();
+    b.append_data(&mut h, "././@LongLink", std::io::empty())
+        .unwrap();
+    b.into_inner().unwrap().finish().unwrap();
+    raw
+}
+
+#[test]
+fn a_gigabyte_long_name_or_pax_record_is_refused_before_it_is_read() {
+    for kind in [
+        tar::EntryType::GNULongName,
+        tar::EntryType::GNULongLink,
+        tar::EntryType::XHeader,
+        tar::EntryType::XGlobalHeader,
+    ] {
+        let bytes = claiming(kind, 1 << 30);
+        assert!(
+            refused(run(&bytes, "tasks", Limits::default())).contains("larger than allowed"),
+            "{kind:?}"
+        );
+    }
+}
+
+#[test]
+fn a_path_given_twice_or_below_a_file_or_a_file_over_a_folder_is_refused() {
+    let twice = raw_tar(&[
+        ("a/x", tar::EntryType::Regular, "", b"1"),
+        ("a/x", tar::EntryType::Regular, "", b"2"),
+    ]);
+    assert!(refused(run(&twice, "tasks", Limits::default())).contains("twice"));
+    let below = raw_tar(&[
+        ("a/x", tar::EntryType::Regular, "", b"1"),
+        ("a/x/y", tar::EntryType::Regular, "", b"2"),
+    ]);
+    assert!(refused(run(&below, "tasks", Limits::default())).contains("twice"));
+    let over = raw_tar(&[
+        ("a/", tar::EntryType::Directory, "", b""),
+        ("a", tar::EntryType::Regular, "", b"2"),
+    ]);
+    assert!(refused(run(&over, "tasks", Limits::default())).contains("twice"));
+    // the same folder twice is harmless
+    let folders = raw_tar(&[
+        ("a/", tar::EntryType::Directory, "", b""),
+        ("a/", tar::EntryType::Directory, "", b""),
+    ]);
+    assert!(run(&folders, "tasks", Limits::default()).is_ok());
+}
+
+#[test]
+fn a_long_name_record_within_its_bound_is_applied() {
+    let long = "d/".repeat(70) + "x";
+    let bytes = raw_tar(&[(long.as_str(), tar::EntryType::Regular, "", b"x")]);
+    let seen = run(&bytes, "tasks", Limits::default()).unwrap();
+    assert_eq!(seen[0].0, PathBuf::from(long));
 }

@@ -10,6 +10,7 @@
 //! Moved out of `fs-os-targz` (`unpack.rs`); written with AI help (Claude Sonnet 5.5).
 #![deny(missing_docs)]
 
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::fmt;
 use std::io::Read;
@@ -70,6 +71,8 @@ pub enum Refusal {
     TooLarge,
     /// The offer was taken back between two entries.
     Cancelled,
+    /// A path is given twice, or lies below a file, or a file takes the place of a folder.
+    Duplicate,
     /// The bytes are not a gzip tar, or the visitor failed.
     Broken(String),
 }
@@ -80,6 +83,7 @@ impl fmt::Display for Refusal {
             Self::LeavesDirectory => f.write_str("archive entry leaves its directory"),
             Self::LinkOrSpecial => f.write_str("archive has a link or special entry"),
             Self::TooLarge => f.write_str("archive is larger than allowed"),
+            Self::Duplicate => f.write_str("archive names a path twice or below a file"),
             Self::Cancelled => f.write_str(CANCELLED),
             Self::Broken(why) => f.write_str(why),
         }
@@ -182,6 +186,126 @@ fn stopped(stop: &dyn Fn() -> bool) -> Result<(), Refusal> {
     }
 }
 
+/// The most bytes of one PAX record (the key-value text of an extension): a path, a size and a few more. A bound as a data floor.
+const PAX_MAX: u64 = 64 * 1024;
+
+/// One entry of the archive with the name and size of the records before it already applied.
+struct Logical {
+    path: String,
+    kind: tar::EntryType,
+    mode: u32,
+}
+
+/// Reads one record that is only text (a long name, a PAX record) into memory, but only if its HEADER size is within `bound`: a record
+/// that claims gigabytes is refused before one byte of it is read (the tar crate itself would read the whole record into a vector).
+fn record(entry: &mut dyn Read, size: u64, bound: u64) -> Result<Vec<u8>, Refusal> {
+    if size > bound {
+        return Err(Refusal::TooLarge);
+    }
+    let mut data = Vec::new();
+    entry.take(size).read_to_end(&mut data)?;
+    Ok(data)
+}
+
+/// The text of a name: UTF-8, no NUL inside (a trailing NUL of the long-name record is dropped).
+fn name_text(mut data: Vec<u8>) -> Result<String, Refusal> {
+    while data.last() == Some(&0) {
+        data.pop();
+    }
+    String::from_utf8(data)
+        .ok()
+        .filter(|text| !text.contains('\0'))
+        .ok_or(Refusal::LeavesDirectory)
+}
+
+/// Walks the entries in the order of the archive WITHOUT letting the tar crate resolve the long-name and PAX records (it reads those whole
+/// into memory before any bound can apply): they are read here, within their own bounds, and applied to the entry that follows.
+fn walk(
+    bytes: &[u8],
+    limits: Limits,
+    stop: &dyn Fn() -> bool,
+    each: &mut dyn FnMut(&Logical, &mut dyn Read) -> Result<(), Refusal>,
+) -> Result<(), Refusal> {
+    let mut archive = open(bytes, limits);
+    let mut seen = Seen::default();
+    let mut long_path: Option<String> = None;
+    let mut pax_size: Option<u64> = None;
+    let name_bound = u64::try_from(limits.max_name_len)
+        .unwrap_or(u64::MAX)
+        .saturating_add(1);
+    for entry in archive.entries()?.raw(true) {
+        stopped(stop)?;
+        let mut entry = entry?;
+        let header_size = entry.header().size()?;
+        let kind = entry.header().entry_type();
+        if kind.is_gnu_longname() {
+            seen.take(0, limits)?;
+            long_path = Some(name_text(record(&mut entry, header_size, name_bound)?)?);
+            continue;
+        }
+        if kind.is_gnu_longlink() || kind.is_pax_global_extensions() {
+            seen.take(0, limits)?;
+            let bound = if kind.is_gnu_longlink() {
+                name_bound
+            } else {
+                PAX_MAX
+            };
+            record(&mut entry, header_size, bound)?;
+            continue;
+        }
+        if kind.is_pax_local_extensions() {
+            seen.take(0, limits)?;
+            let data = record(&mut entry, header_size, PAX_MAX)?;
+            for extension in tar::PaxExtensions::new(&data) {
+                let extension = extension.map_err(|e| Refusal::Broken(e.to_string()))?;
+                match extension.key() {
+                    Ok("path") => {
+                        let value = extension
+                            .value()
+                            .map_err(|e| Refusal::Broken(e.to_string()))?;
+                        long_path = Some(name_text(value.as_bytes().to_vec())?);
+                    }
+                    Ok("size") => {
+                        let value = extension
+                            .value()
+                            .map_err(|e| Refusal::Broken(e.to_string()))?;
+                        pax_size = Some(
+                            value
+                                .parse::<u64>()
+                                .map_err(|e| Refusal::Broken(e.to_string()))?,
+                        );
+                    }
+                    _ => {}
+                }
+            }
+            continue;
+        }
+        // a size in a PAX record must be the size of the header: the walk goes by the header, so a different one is a hidden size
+        let size = match pax_size.take() {
+            Some(pax) if pax != header_size => {
+                return Err(if pax > limits.max_unpacked {
+                    Refusal::TooLarge
+                } else {
+                    Refusal::Broken("a PAX size differs from the size of the header".into())
+                });
+            }
+            _ => header_size,
+        };
+        seen.take(size, limits)?;
+        let path = match long_path.take() {
+            Some(path) => path,
+            None => name_text(entry.header().path_bytes().into_owned())?,
+        };
+        let logical = Logical {
+            path,
+            kind,
+            mode: entry.header().mode()?,
+        };
+        each(&logical, &mut entry)?;
+    }
+    Ok(())
+}
+
 /// The one directory every entry sits in, when there is exactly one and it is named after the package.
 fn common_top(
     bytes: &[u8],
@@ -190,23 +314,29 @@ fn common_top(
     stop: &dyn Fn() -> bool,
 ) -> Result<Option<OsString>, Refusal> {
     let mut top: Option<OsString> = None;
-    let mut seen = Seen::default();
-    for entry in open(bytes, limits).entries()? {
-        stopped(stop)?;
-        let entry = entry?;
-        seen.take(entry.size(), limits)?;
-        let Some(path) = clean(&entry.path()?, limits)? else {
-            continue;
+    let mut mixed = false;
+    walk(bytes, limits, stop, &mut |entry, _| {
+        if mixed {
+            return Ok(());
+        }
+        let Some(path) = clean(Path::new(&entry.path), limits)? else {
+            return Ok(());
         };
         let mut comps = path.components();
         let Some(Component::Normal(first)) = comps.next() else {
-            return Ok(None);
+            mixed = true;
+            return Ok(());
         };
-        let nested = comps.next().is_some() || entry.header().entry_type().is_dir();
+        let nested = comps.next().is_some() || entry.kind.is_dir();
         if !nested || top.as_ref().is_some_and(|t| t != first) {
-            return Ok(None);
+            mixed = true;
+            return Ok(());
         }
         top = Some(first.to_owned());
+        Ok(())
+    })?;
+    if mixed {
+        return Ok(None);
     }
     // Only a directory named after the package is a wrapper; `bin/` or `share/` alone are content.
     Ok(top.filter(|t| t.to_str().is_some_and(|t| t.starts_with(name))))
@@ -218,7 +348,10 @@ pub type Visit<'a> = dyn FnMut(&Path, Kind, &mut dyn Read) -> Result<(), Refusal
 /// Reads the archive in `bytes` and hands every folder and regular file to `visit`, in the order of the archive: the path (relative, clean,
 /// without a wrapper folder named after `name`), the [`Kind`] and, for a file, its content as a reader. The archive is judged as it goes:
 /// the first refused entry ends the read with its [`Refusal`]; what `visit` was given before stays the caller's to undo. `stop` is asked
-/// between the entries.
+/// between the entries. A path given twice, or a path below a file, is refused.
+///
+/// The long-name and PAX records are read within their own bounds before they are applied, so a record that claims gigabytes never
+/// reaches memory; the whole inflated stream is bounded too ([`Limits::max_inflated`]).
 ///
 /// # Errors
 /// [`Refusal`] for the archive, or whatever `visit` returns as [`Refusal::Broken`].
@@ -230,34 +363,40 @@ pub fn read(
     visit: &mut Visit<'_>,
 ) -> Result<(), Refusal> {
     let top = common_top(bytes, name, limits, stop)?;
-    let mut seen = Seen::default();
-    for entry in open(bytes, limits).entries()? {
-        stopped(stop)?;
-        let mut entry = entry?;
-        seen.take(entry.size(), limits)?;
-        let kind = entry.header().entry_type();
+    let mut files: BTreeSet<PathBuf> = BTreeSet::new();
+    let mut folders: BTreeSet<PathBuf> = BTreeSet::new();
+    walk(bytes, limits, stop, &mut |entry, body| {
         // the old tar form of a folder is a "file" whose name ends in `/`
-        let folder = kind.is_dir() || entry.path_bytes().ends_with(b"/");
-        let Some(path) = clean(&entry.path()?, limits)? else {
-            continue;
+        let folder = entry.kind.is_dir() || entry.path.ends_with('/');
+        let Some(path) = clean(Path::new(&entry.path), limits)? else {
+            return Ok(());
         };
         let rel = match &top {
             Some(t) => match path.strip_prefix(t) {
-                Ok(r) if r.as_os_str().is_empty() => continue,
+                Ok(r) if r.as_os_str().is_empty() => return Ok(()),
                 Ok(r) => r.to_owned(),
                 Err(e) => return Err(Refusal::Broken(e.to_string())),
             },
             None => path,
         };
-        if !(kind.is_file() || kind.is_dir()) {
+        if !(entry.kind.is_file() || entry.kind.is_dir()) {
             return Err(Refusal::LinkOrSpecial);
         }
-        if folder {
-            visit(&rel, Kind::Folder, &mut std::io::empty())?;
-            continue;
+        // a path below a file, or a file twice, or a file where a folder was: the later entry would replace or hide the earlier one
+        if rel.ancestors().skip(1).any(|up| files.contains(up))
+            || (!folder && (files.contains(&rel) || folders.contains(&rel)))
+        {
+            return Err(Refusal::Duplicate);
         }
-        let runnable = entry.header().mode()? & 0o111 != 0;
-        visit(&rel, Kind::File { runnable }, &mut entry)?;
-    }
-    Ok(())
+        if folder {
+            if files.contains(&rel) {
+                return Err(Refusal::Duplicate);
+            }
+            folders.insert(rel.clone());
+            return visit(&rel, Kind::Folder, &mut std::io::empty());
+        }
+        files.insert(rel.clone());
+        let runnable = entry.mode & 0o111 != 0;
+        visit(&rel, Kind::File { runnable }, body)
+    })
 }
