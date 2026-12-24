@@ -142,7 +142,7 @@ fn a_long_name_record_within_its_bound_is_applied() {
 }
 
 #[test]
-fn a_name_with_a_control_or_bidirectional_character_is_refused() {
+fn a_name_with_a_control_or_invisible_format_character_is_refused() {
     for name in [
         "a\nb",
         "a\x1bb",
@@ -150,6 +150,10 @@ fn a_name_with_a_control_or_bidirectional_character_is_refused() {
         "a\u{2066}b",
         "a\u{200B}b",
         "a\u{FEFF}b",
+        "a\u{00AD}b",
+        "a\u{2028}b",
+        "a\u{E0041}b",
+        "a\u{180E}b",
     ] {
         let bytes = raw_tar(&[(name, tar::EntryType::Regular, "", b"x")]);
         assert!(

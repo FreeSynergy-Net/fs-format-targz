@@ -64,8 +64,15 @@ name = "fs-format-targz"
 version = "0.0.1"
 dependencies = [
  "flate2",
+ "fs-lib-package-spec",
  "tar",
 ]
+
+[[package]]
+name = "fs-lib-package-spec"
+version = "0.0.1"
+source = "registry+https://github.com/FreeSynergy-Net/fs-crates"
+checksum = "ef0c3b0279d706440954661e6dc9c96ba425d4c913efac15aa16a082b91f7d9b"
 
 [[package]]
 name = "libc"

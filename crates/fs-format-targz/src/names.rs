@@ -2,6 +2,8 @@
 
 use std::path::{Component, Path, PathBuf};
 
+use fs_lib_package_spec::is_format_character;
+
 use crate::limits::Limits;
 use crate::refusal::Refusal;
 
@@ -21,20 +23,10 @@ pub(crate) fn clean(path: &Path, limits: Limits) -> Result<Option<PathBuf>, Refu
     Ok((!out.as_os_str().is_empty()).then_some(out))
 }
 
-/// A character that has no place in a name: every control character (NUL, a line break, an escape) and the invisible format characters that
-/// change how a name is shown or break a line (bidirectional marks and overrides, zero-width marks, line and paragraph separators, the byte
-/// order mark).
+/// A character that has no place in a name: every control character (NUL, a line break, an escape) and every invisible format character
+/// (the whole Unicode category `Cf` and the line and paragraph separators: the ONE list of `fs-lib-package-spec`).
 pub(crate) fn hostile(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{200B}'..='\u{200F}'
-                | '\u{2028}'..='\u{202E}'
-                | '\u{2060}'..='\u{2064}'
-                | '\u{2066}'..='\u{2069}'
-                | '\u{061C}'
-                | '\u{FEFF}'
-        )
+    c.is_control() || is_format_character(c)
 }
 
 /// The text of a name: UTF-8, no NUL inside (a trailing NUL of the long-name record is dropped).
