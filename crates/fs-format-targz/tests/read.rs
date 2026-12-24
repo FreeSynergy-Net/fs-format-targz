@@ -427,3 +427,24 @@ fn only_a_folder_named_exactly_after_the_package_is_a_wrapper() {
         }
     }
 }
+
+#[test]
+fn a_name_with_a_control_or_bidirectional_character_is_refused() {
+    for name in [
+        "a\nb",
+        "a\x1bb",
+        "a\u{202E}b",
+        "a\u{2066}b",
+        "a\u{200B}b",
+        "a\u{FEFF}b",
+    ] {
+        let bytes = raw_tar(&[(name, tar::EntryType::Regular, "", b"x")]);
+        assert!(
+            refused(run(&bytes, "tasks", Limits::default())).contains("leaves its directory"),
+            "{name:?}"
+        );
+    }
+    // a plain non-ASCII letter in a name is fine
+    let bytes = raw_tar(&[("für/x", tar::EntryType::Regular, "", b"x")]);
+    assert!(run(&bytes, "tasks", Limits::default()).is_ok());
+}

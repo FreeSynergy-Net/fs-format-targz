@@ -207,6 +207,22 @@ fn record(entry: &mut dyn Read, size: u64, bound: u64) -> Result<Vec<u8>, Refusa
     Ok(data)
 }
 
+/// A character that has no place in a name: every control character (NUL, a line break, an escape) and the invisible format characters that
+/// change how a name is shown or break a line (bidirectional marks and overrides, zero-width marks, line and paragraph separators, the byte
+/// order mark).
+fn hostile(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{200B}'..='\u{200F}'
+                | '\u{2028}'..='\u{202E}'
+                | '\u{2060}'..='\u{2064}'
+                | '\u{2066}'..='\u{2069}'
+                | '\u{061C}'
+                | '\u{FEFF}'
+        )
+}
+
 /// The text of a name: UTF-8, no NUL inside (a trailing NUL of the long-name record is dropped).
 fn name_text(mut data: Vec<u8>) -> Result<String, Refusal> {
     while data.last() == Some(&0) {
@@ -214,7 +230,7 @@ fn name_text(mut data: Vec<u8>) -> Result<String, Refusal> {
     }
     String::from_utf8(data)
         .ok()
-        .filter(|text| !text.contains('\0'))
+        .filter(|text| !text.chars().any(hostile))
         .ok_or(Refusal::LeavesDirectory)
 }
 
@@ -414,7 +430,8 @@ fn is_wrapper(folder: &str, name: &str) -> bool {
     }
 }
 
-/// The path as a case-insensitive file system sees it: two names that differ only in case are one place on Windows and macOS.
+/// The path as a case-insensitive file system sees it: two names that differ only in case are one place on Windows and macOS. This is
+/// simple case folding (`str::to_lowercase`), not full Unicode case folding: a pair such as `ß` and `SS` is not seen as one place here.
 fn fold(path: &Path) -> PathBuf {
     PathBuf::from(path.to_string_lossy().to_lowercase())
 }

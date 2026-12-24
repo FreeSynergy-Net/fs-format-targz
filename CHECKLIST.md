@@ -10,3 +10,4 @@ What is left to complete this repo (English; public, no internal notes).
 - [ ] 24.12. A tar.gz WRITER beside the reader (wave plan F2): reproducible bytes from a `PackageSpec`-like description, same rules as `fs-format-deb`'s `tar_parts.rs` (sorted entries, fixed time stamp, root owner); decide whether `fs-format-deb` then uses it instead of its own copy (define once)
 - [ ] 24.12. A row that the crate builds for `wasm32-unknown-unknown` (the CI gate row)
 - [ ] 24.12. The security entry by NAME in the security list: `fs-format-targz` is a security-class format repo
+- [ ] 24.12. Windows separators and reserved names (`:` `\`, CON, NUL ...) are for the Windows install kind, not this reader
