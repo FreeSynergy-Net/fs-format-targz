@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/fs-format-targz"]
 
 [workspace.package]
-version = "0.0.1"
+version = "0.0.2"
 authors = ["FreeSynergy <support@freesynergy.net>"]
 repository = "https://github.com/FreeSynergy-Net/fs-format-targz"
 edition = "2024"
