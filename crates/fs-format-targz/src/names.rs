@@ -57,3 +57,7 @@ pub(crate) fn is_wrapper(folder: &str, name: &str) -> bool {
 pub(crate) fn fold(path: &Path) -> PathBuf {
     PathBuf::from(path.to_string_lossy().to_lowercase())
 }
+
+#[cfg(test)]
+#[path = "names_table_tests.rs"]
+mod table_tests;

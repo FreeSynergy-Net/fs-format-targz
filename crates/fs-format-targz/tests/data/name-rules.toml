@@ -1,0 +1,287 @@
+# Golden table of the shared name rules (path cleaning and name text).
+# IDENTICAL bytes in fs-format-deb and fs-format-targz (tests/data/name-rules.toml); each crate runs every case in a test.
+# Only rules both crates share are here. Not here: case folding and the wrapper-folder rule (tar.gz only).
+#
+# Case: `hex` = the input bytes; `max` = the longest name in bytes; `expect` = accepted or refused.
+# accepted: `clean` = the cleaned relative path, or `none` for the root of the archive.
+# refused: `kind` = bad-text (not UTF-8, or a hostile character), leaves-directory (absolute or `..`), too-long (over `max`).
+
+[[case]]
+note = "plain relative path"
+hex = "7573722f62696e2f746f6f6c"
+max = 4096
+expect = "accepted"
+clean = "usr/bin/tool"
+
+[[case]]
+note = "single name"
+hex = "726561646d65"
+max = 4096
+expect = "accepted"
+clean = "readme"
+
+[[case]]
+note = "leading ./ removed"
+hex = "2e2f7573722f62696e"
+max = 4096
+expect = "accepted"
+clean = "usr/bin"
+
+[[case]]
+note = ". parts removed"
+hex = "7573722f2e2f62696e2f2e2f746f6f6c"
+max = 4096
+expect = "accepted"
+clean = "usr/bin/tool"
+
+[[case]]
+note = "closing / removed"
+hex = "7573722f62696e2f"
+max = 4096
+expect = "accepted"
+clean = "usr/bin"
+
+[[case]]
+note = "closing ./ removed"
+hex = "7573722f62696e2f2e"
+max = 4096
+expect = "accepted"
+clean = "usr/bin"
+
+[[case]]
+note = "root ./ is none"
+hex = "2e2f"
+max = 4096
+expect = "accepted"
+clean = "none"
+
+[[case]]
+note = "root . is none"
+hex = "2e"
+max = 4096
+expect = "accepted"
+clean = "none"
+
+[[case]]
+note = "empty name is none"
+hex = ""
+max = 4096
+expect = "accepted"
+clean = "none"
+
+[[case]]
+note = "empty parts removed"
+hex = "7573722f2f62696e2f2f2f746f6f6c"
+max = 4096
+expect = "accepted"
+clean = "usr/bin/tool"
+
+[[case]]
+note = "leading ./ and closing / together"
+hex = "2e2f612f2e2f622f"
+max = 4096
+expect = "accepted"
+clean = "a/b"
+
+[[case]]
+note = "three dots is an ordinary name"
+hex = "2e2e2e"
+max = 4096
+expect = "accepted"
+clean = "..."
+
+[[case]]
+note = "dot-prefixed name is ordinary"
+hex = "2e68696464656e2f2e636f6e666967"
+max = 4096
+expect = "accepted"
+clean = ".hidden/.config"
+
+[[case]]
+note = "non-ASCII letter accepted"
+hex = "636166c3a92f6d656e75"
+max = 4096
+expect = "accepted"
+clean = "café/menu"
+
+[[case]]
+note = "absolute path"
+hex = "2f6574632f706173737764"
+max = 4096
+expect = "refused"
+kind = "leaves-directory"
+
+[[case]]
+note = "root alone"
+hex = "2f"
+max = 4096
+expect = "refused"
+kind = "leaves-directory"
+
+[[case]]
+note = "dotdot after a leading ./ leaving the directory"
+hex = "2e2f7573722f2e2e2f2e2e2f6574632f78"
+max = 4096
+expect = "refused"
+kind = "leaves-directory"
+
+[[case]]
+note = "dotdot first"
+hex = "2e2e2f78"
+max = 4096
+expect = "refused"
+kind = "leaves-directory"
+
+[[case]]
+note = "dotdot in the middle"
+hex = "612f2e2e2f62"
+max = 4096
+expect = "refused"
+kind = "leaves-directory"
+
+[[case]]
+note = "dotdot that stays inside is refused too"
+hex = "612f622f2e2e2f63"
+max = 4096
+expect = "refused"
+kind = "leaves-directory"
+
+[[case]]
+note = "dotdot last"
+hex = "612f2e2e"
+max = 4096
+expect = "refused"
+kind = "leaves-directory"
+
+[[case]]
+note = "dotdot alone"
+hex = "2e2e"
+max = 4096
+expect = "refused"
+kind = "leaves-directory"
+
+[[case]]
+note = "NUL inside"
+hex = "610062"
+max = 4096
+expect = "refused"
+kind = "bad-text"
+
+[[case]]
+note = "control character 0x01"
+hex = "610162"
+max = 4096
+expect = "refused"
+kind = "bad-text"
+
+[[case]]
+note = "line break LF"
+hex = "610a62"
+max = 4096
+expect = "refused"
+kind = "bad-text"
+
+[[case]]
+note = "carriage return"
+hex = "610d62"
+max = 4096
+expect = "refused"
+kind = "bad-text"
+
+[[case]]
+note = "escape"
+hex = "611b5b306d62"
+max = 4096
+expect = "refused"
+kind = "bad-text"
+
+[[case]]
+note = "DEL"
+hex = "617f62"
+max = 4096
+expect = "refused"
+kind = "bad-text"
+
+[[case]]
+note = "C1 control U+0085"
+hex = "61c28562"
+max = 4096
+expect = "refused"
+kind = "bad-text"
+
+[[case]]
+note = "zero width space U+200B"
+hex = "61e2808b62"
+max = 4096
+expect = "refused"
+kind = "bad-text"
+
+[[case]]
+note = "right-to-left override U+202E"
+hex = "61e280ae62"
+max = 4096
+expect = "refused"
+kind = "bad-text"
+
+[[case]]
+note = "byte order mark U+FEFF"
+hex = "61efbbbf62"
+max = 4096
+expect = "refused"
+kind = "bad-text"
+
+[[case]]
+note = "soft hyphen U+00AD"
+hex = "61c2ad62"
+max = 4096
+expect = "refused"
+kind = "bad-text"
+
+[[case]]
+note = "word joiner U+2060"
+hex = "61e281a062"
+max = 4096
+expect = "refused"
+kind = "bad-text"
+
+[[case]]
+note = "line separator U+2028"
+hex = "61e280a862"
+max = 4096
+expect = "refused"
+kind = "bad-text"
+
+[[case]]
+note = "paragraph separator U+2029"
+hex = "61e280a962"
+max = 4096
+expect = "refused"
+kind = "bad-text"
+
+[[case]]
+note = "invalid UTF-8"
+hex = "61ff62"
+max = 4096
+expect = "refused"
+kind = "bad-text"
+
+[[case]]
+note = "name exactly at the bound"
+hex = "6161616161616161"
+max = 8
+expect = "accepted"
+clean = "aaaaaaaa"
+
+[[case]]
+note = "name one byte over the bound"
+hex = "616161616161616161"
+max = 8
+expect = "refused"
+kind = "too-long"
+
+[[case]]
+note = "over-long name made of ./ parts"
+hex = "2e2f2e2f2e2f2e2f2e2f"
+max = 8
+expect = "refused"
+kind = "too-long"
