@@ -2,6 +2,10 @@
 
 Version = tag.
 
+## Unreleased
+
+- (25.12.) Compressed bytes after the first gzip member are refused (`Refusal::TrailingData`): the reader no longer shows fewer entries than a tool that reads concatenated members unpacks. The input goes through one counting reader (`flate2::bufread`, which consumes exactly what it used) in the one decoder file `src/decode.rs`; after the tar end marker the stream is read to its end within the bounds, a non-zero byte there is refused, and a tar that ends without an end marker is refused. Rows: a second member, one garbage byte (0x00 and 0x41), a 96 KiB second member, a non-zero byte after the marker, no end marker, a normal archive, and a structure test (only `decode.rs` names a decoder). Written with AI help (Claude Sonnet 5.5).
+
 ## 0.0.1
 
 - Working version, only lightly tested, may change. Written with AI help (Claude Sonnet 5.5).

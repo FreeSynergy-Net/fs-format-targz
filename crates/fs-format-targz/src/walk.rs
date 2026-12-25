@@ -2,11 +2,10 @@
 
 use std::io::Read;
 
-use flate2::read::GzDecoder;
-
+use crate::decode::Bounded;
 use crate::limits::Limits;
 use crate::names::name_text;
-use crate::refusal::{Bounded, Refusal};
+use crate::refusal::Refusal;
 
 /// What one pass over the archive has seen so far.
 #[derive(Default)]
@@ -25,13 +24,6 @@ impl Seen {
         }
         Ok(())
     }
-}
-
-pub(crate) fn open(bytes: &[u8], limits: Limits) -> tar::Archive<Bounded<GzDecoder<&[u8]>>> {
-    tar::Archive::new(Bounded {
-        inner: GzDecoder::new(bytes),
-        left: limits.max_inflated,
-    })
 }
 
 pub(crate) fn stopped(stop: &dyn Fn() -> bool) -> Result<(), Refusal> {
@@ -71,7 +63,8 @@ pub(crate) fn walk(
     stop: &dyn Fn() -> bool,
     each: &mut dyn FnMut(&Logical, &mut dyn Read) -> Result<(), Refusal>,
 ) -> Result<(), Refusal> {
-    let mut archive = open(bytes, limits);
+    let mut stream = Bounded::open(bytes, limits.max_inflated);
+    let mut archive = tar::Archive::new(&mut stream);
     let mut seen = Seen::default();
     let mut long_path: Option<String> = None;
     let mut pax_size: Option<u64> = None;
@@ -148,5 +141,5 @@ pub(crate) fn walk(
         };
         each(&logical, &mut entry)?;
     }
-    Ok(())
+    stream.finish()
 }

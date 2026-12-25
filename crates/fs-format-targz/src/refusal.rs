@@ -1,7 +1,6 @@
 //! Pattern: Value Object - why an archive was refused, and the guard that stops an inflate past its bound.
 
 use std::fmt;
-use std::io::Read;
 
 use crate::limits::CANCELLED;
 
@@ -19,6 +18,9 @@ pub enum Refusal {
     Cancelled,
     /// A path is given twice, or lies below a file, or a file takes the place of a folder.
     Duplicate,
+    /// Compressed bytes are left after the end of the first gzip member (a second member, or plain bytes): tools that read concatenated
+    /// members would unpack entries this reader never shows.
+    TrailingData,
     /// The bytes are not a gzip tar, or the visitor failed.
     Broken(String),
 }
@@ -30,6 +32,9 @@ impl fmt::Display for Refusal {
             Self::LinkOrSpecial => f.write_str("archive has a link or special entry"),
             Self::TooLarge => f.write_str("archive is larger than allowed"),
             Self::Duplicate => f.write_str("archive names a path twice or below a file"),
+            Self::TrailingData => {
+                f.write_str("compressed bytes are left after the end of the gzip member")
+            }
             Self::Cancelled => f.write_str(CANCELLED),
             Self::Broken(why) => f.write_str(why),
         }
@@ -53,7 +58,7 @@ impl From<std::io::Error> for Refusal {
 
 /// The marker error of [`Bounded`]: the stream inflated past [`Limits::max_inflated`].
 #[derive(Debug)]
-struct InflatedTooMuch;
+pub(crate) struct InflatedTooMuch;
 
 impl fmt::Display for InflatedTooMuch {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -62,22 +67,3 @@ impl fmt::Display for InflatedTooMuch {
 }
 
 impl std::error::Error for InflatedTooMuch {}
-
-/// Pattern: Guard - a reader that stops with [`InflatedTooMuch`] once more than `left` bytes have come out of it.
-pub(crate) struct Bounded<R> {
-    pub(crate) inner: R,
-    pub(crate) left: u64,
-}
-
-impl<R: Read> Read for Bounded<R> {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let n = self.inner.read(buf)?;
-        match self.left.checked_sub(n as u64) {
-            Some(left) => {
-                self.left = left;
-                Ok(n)
-            }
-            None => Err(std::io::Error::other(InflatedTooMuch)),
-        }
-    }
-}

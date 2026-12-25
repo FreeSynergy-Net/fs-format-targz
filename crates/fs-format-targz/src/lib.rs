@@ -10,6 +10,7 @@
 //! Moved out of `fs-os-targz` (`unpack.rs`); written with AI help (Claude Sonnet 5.5).
 #![deny(missing_docs)]
 
+mod decode;
 mod limits;
 mod names;
 mod read;
