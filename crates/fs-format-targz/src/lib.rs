@@ -11,12 +11,14 @@
 #![deny(missing_docs)]
 
 mod decode;
+mod entry;
 mod limits;
 mod names;
 mod read;
 mod refusal;
 mod walk;
 
+pub use entry::read_entry;
 pub use limits::{CANCELLED, Limits};
 pub use read::{Kind, Visit, read};
 pub use refusal::Refusal;

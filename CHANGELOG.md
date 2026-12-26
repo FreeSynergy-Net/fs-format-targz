@@ -2,6 +2,10 @@
 
 Version = tag.
 
+## Unreleased
+
+- Added `read_entry(bytes, name, limits, stop, wanted, max_bytes)`: the bytes of ONE regular file of the archive, in memory, for the host that reads the declaration entry of a verified package without unpacking it. It runs on the same walk as `read` (same decoder, bounds and refusals) and always walks to the end of the archive before it answers, so an archive that `read` refuses is refused with the same `Refusal`; a missing entry is `Ok(None)`; a folder at the wanted path, an entry over `max_bytes` (never more than `Limits::max_unpacked`) and a bad wanted path (empty or `..` part, absolute, `\`, control or invisible character) are refused. `Limits` is not changed. Rows in `tests/entry.rs`. Written with AI help (Claude Sonnet 5.5).
+
 ## 0.0.2
 
 - (25.12.) Compressed bytes after the first gzip member are refused (`Refusal::TrailingData`): the reader no longer shows fewer entries than a tool that reads concatenated members unpacks. The input goes through one counting reader (`flate2::bufread`, which consumes exactly what it used) in the one decoder file `src/decode.rs`; after the tar end marker the stream is read to its end within the bounds, a non-zero byte there is refused, and a tar that ends without an end marker is refused. Rows: a second member, one garbage byte (0x00 and 0x41), a 96 KiB second member, a non-zero byte after the marker, no end marker, a normal archive, and a structure test (only `decode.rs` names a decoder). Written with AI help (Claude Sonnet 5.5).
