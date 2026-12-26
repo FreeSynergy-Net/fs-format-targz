@@ -21,6 +21,9 @@ pub enum Refusal {
     /// Compressed bytes are left after the end of the first gzip member (a second member, or plain bytes): tools that read concatenated
     /// members would unpack entries this reader never shows.
     TrailingData,
+    /// The content of a file that had to be text is not: not valid UTF-8, or a NUL or a control character other than a line feed, a tab
+    /// or a carriage return.
+    NotText,
     /// The bytes are not a gzip tar, or the visitor failed.
     Broken(String),
 }
@@ -35,6 +38,7 @@ impl fmt::Display for Refusal {
             Self::TrailingData => {
                 f.write_str("compressed bytes are left after the end of the gzip member")
             }
+            Self::NotText => f.write_str("file content is not plain text"),
             Self::Cancelled => f.write_str(CANCELLED),
             Self::Broken(why) => f.write_str(why),
         }
