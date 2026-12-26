@@ -2,7 +2,7 @@
 
 Version = tag.
 
-## Unreleased
+## 0.0.3
 
 - Added `read_named_at_depth_one(bytes, name, limits, stop, file_name, max_entry_bytes, max_entries)` and `NamedEntry { folder, bytes }`: every regular file named `file_name` directly in a folder directly below the wrapper, in archive order, in memory, on the same walk as `read` (same refusals, always to the end of the archive). Whole-call refusals: no single wrapper folder, more than `max_entries` matches or a match over the bound (`Refusal::TooLarge`, no partial bytes), a match that is not text (new `Refusal::NotText`; the enum is `non_exhaustive`), a folder named `file_name`, a bad `file_name`. Other depths are ignored. Rows in `tests/depth_one.rs` and `tests/depth_one_hostile.rs`. Written with AI help (Claude Sonnet 5.5).
 - Added `read_entry(bytes, name, limits, stop, wanted, max_bytes)`: the bytes of ONE regular file of the archive, in memory, for the host that reads the declaration entry of a verified package without unpacking it. It runs on the same walk as `read` (same decoder, bounds and refusals) and always walks to the end of the archive before it answers, so an archive that `read` refuses is refused with the same `Refusal`; a missing entry is `Ok(None)`; a folder at the wanted path, an entry over `max_bytes` (never more than `Limits::max_unpacked`) and a bad wanted path (empty or `..` part, absolute, `\`, control or invisible character) are refused. `Limits` is not changed. Rows in `tests/entry.rs`. Written with AI help (Claude Sonnet 5.5).

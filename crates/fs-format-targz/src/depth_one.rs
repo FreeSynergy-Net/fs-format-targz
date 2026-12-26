@@ -9,6 +9,9 @@ use crate::read::{Kind, common_top, read};
 use crate::refusal::Refusal;
 
 /// One match of [`read_named_at_depth_one`]: the folder below the wrapper and the bytes of the file in it.
+///
+/// `folder` is the name of an archive entry and nothing more: a caller that uses it as a program name parses it as one first (the
+/// reader only guarantees one plain path part, not the rules of a program name).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NamedEntry {
     /// The name of the folder directly below the wrapper folder: one plain path part, never containing `/`.
