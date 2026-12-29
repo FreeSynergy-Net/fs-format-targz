@@ -1,6 +1,6 @@
 [package]
 name = "fs-format-targz"
-description = "The unpacker of the tar.gz format: reads the entries of an archive in memory, bounded (size, entry count, name length), refuses links, special entries and paths that leave the archive; nothing is written to disk. The install of a tar.gz package (its own files, its ledger) is a kind of PackageSystem in fs-os-linux"
+description = "The reader and the writer of the tar.gz format: the reader reads the entries of an archive in memory, bounded (size, entry count, name length), refuses links, special entries and paths that leave the archive; the writer builds reproducible bytes from entries; nothing is written to disk. The install of a tar.gz package (its own files, its ledger) is a kind of PackageSystem in fs-os-linux"
 version.workspace = true
 authors.workspace = true
 repository.workspace = true

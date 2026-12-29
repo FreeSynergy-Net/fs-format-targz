@@ -25,6 +25,6 @@ jobs:
     with:
       kind: library                  # library mode must be asked for; an empty `binaries` without it is an error (no silent release without packages)
       # binaries stays EMPTY
-      name: fs-format-docx            # release title "<name> <tag>" (default - repository name)
+      name: fs-format-targz           # release title "<name> <tag>" (default - repository name)
       # working-directory: "."
       # dry-run: false
