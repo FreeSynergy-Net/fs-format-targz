@@ -2,6 +2,8 @@
 
 What is left to complete this repo (English; public, no internal notes).
 
+- [ ] 29.12. Before a TAG: the release caller names the tool commit `d31aa75d` (it names `79043264` today); the tracked `Cargo.lock` and `.cargo/config.toml` name the frozen `fs-crates` index and move to the sparse Repository index; the interim TAG checks apply
+- [ ] 29.12. A link target in a written archive is judged lexically against the other links of the same archive (the target may end at a link, never walk through one); the reader never gives a link out, so no reader rule exists for it: when the install side reads links, the reader and the writer share ONE target rule
 - [ ] first landing: the branch is reviewed and landed
 - [ ] 24.12. K2: Windows-invalid names (`:` `\` reserved names, trailing dot or space, case clash) are for the Windows install kind, not this reader
 - [ ] 24.12. The `Format` trait layer (`read` gives a Reading of the entries as a proposal; the family `package` in the format graph, claims Read and Detect)
