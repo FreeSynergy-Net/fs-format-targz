@@ -51,7 +51,9 @@ fn what_is_written_reads_back_with_names_bytes_and_execute_bit() {
     ];
     assert_eq!(seen.len(), wanted.len(), "every entry is read back");
     for ((path, kind, data), (name, runnable, bytes)) in seen.iter().zip(wanted) {
-        assert_eq!(path.to_str(), Some(name));
+        // The parts of the path, not its text: the separator of a path differs between systems.
+        let parts: Vec<&str> = path.iter().filter_map(|part| part.to_str()).collect();
+        assert_eq!(parts, name.split('/').collect::<Vec<_>>());
         assert_eq!(*kind, Kind::File { runnable });
         assert_eq!(*data, bytes);
     }
