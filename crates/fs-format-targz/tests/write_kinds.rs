@@ -27,7 +27,7 @@ fn headers(bytes: &[u8]) -> Vec<Header> {
             mtime: header.mtime().expect("mtime"),
             user: header.username().expect("user").unwrap_or("").to_owned(),
             group: header.groupname().expect("group").unwrap_or("").to_owned(),
-            link: header
+            link: entry
                 .link_name()
                 .expect("link")
                 .map(|path| path.to_string_lossy().into_owned()),
