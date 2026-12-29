@@ -28,6 +28,23 @@ pub enum Refusal {
     Broken(String),
 }
 
+impl Refusal {
+    /// The stable kebab word of the refusal (the text of [`Refusal::Broken`] is a detail and is not part of the word).
+    #[must_use]
+    pub const fn word(&self) -> &'static str {
+        match self {
+            Self::LeavesDirectory => "targz-leaves-directory",
+            Self::LinkOrSpecial => "targz-link-or-special",
+            Self::TooLarge => "targz-too-large",
+            Self::Cancelled => "targz-cancelled",
+            Self::Duplicate => "targz-duplicate",
+            Self::TrailingData => "targz-trailing-data",
+            Self::NotText => "targz-not-text",
+            Self::Broken(_) => "targz-broken",
+        }
+    }
+}
+
 impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
