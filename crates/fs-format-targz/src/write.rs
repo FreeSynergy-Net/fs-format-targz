@@ -20,7 +20,7 @@ use crate::write_header::append;
 use crate::write_kind::WriteKind;
 use crate::write_options::WriteOptions;
 use crate::write_problem::{Stage, WriteProblem};
-use crate::write_target::check_target;
+use crate::write_target::{check_target, passes_through_link};
 
 /// The gzip level (the best the format has).
 const LEVEL: u32 = 9;
@@ -123,6 +123,20 @@ fn check_entries(entries: &[WriteEntry], limits: &Limits) -> Result<(), WritePro
             leaves.insert(key.clone());
         }
         keys.push(key);
+    }
+    // a link target may end at another link but never walk through one (two links can climb above the root together)
+    let links: HashSet<_> = entries
+        .iter()
+        .zip(&keys)
+        .filter(|(entry, _)| matches!(entry.kind, WriteKind::Symlink(_)))
+        .map(|(_, key)| key.clone())
+        .collect();
+    for (entry, key) in entries.iter().zip(&keys) {
+        if let WriteKind::Symlink(target) = &entry.kind
+            && passes_through_link(key, target, &links)
+        {
+            return Err(WriteProblem::Refused(Refusal::LeavesDirectory));
+        }
     }
     // nothing may sit below a file or a link: the later entry would be written through it
     if keys
