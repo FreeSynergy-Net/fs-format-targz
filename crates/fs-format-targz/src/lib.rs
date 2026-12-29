@@ -22,7 +22,11 @@ mod refusal;
 mod walk;
 mod write;
 mod write_entry;
+mod write_header;
+mod write_kind;
+mod write_options;
 mod write_problem;
+mod write_target;
 
 pub use depth_one::{NamedEntry, read_named_at_depth_one};
 pub use entry::read_entry;
@@ -31,4 +35,6 @@ pub use read::{Kind, Visit, read};
 pub use refusal::Refusal;
 pub use write::write;
 pub use write_entry::WriteEntry;
+pub use write_kind::WriteKind;
+pub use write_options::WriteOptions;
 pub use write_problem::{Stage, WriteProblem};
