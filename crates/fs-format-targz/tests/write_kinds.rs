@@ -1,7 +1,6 @@
 //! The writing side, part two: the options (time stamp, `./` prefix), the modes, the symbolic links and the owner names, checked on the
 //! headers with the `tar` crate and on the bytes with the crate's own reader.
 
-use std::io::Read;
 
 use fs_format_targz::{Kind, Limits, Refusal, WriteEntry, WriteOptions, WriteProblem, read, write};
 
