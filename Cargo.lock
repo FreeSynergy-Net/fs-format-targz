@@ -70,9 +70,9 @@ dependencies = [
 
 [[package]]
 name = "fs-lib-package-spec"
-version = "0.0.1"
+version = "0.1.0"
 source = "registry+https://github.com/FreeSynergy-Net/fs-crates"
-checksum = "ef0c3b0279d706440954661e6dc9c96ba425d4c913efac15aa16a082b91f7d9b"
+checksum = "5b394a0e5fa94245ebe3ad9b1eee0f5cb885f704ef223ef114a2722da0272ca7"
 
 [[package]]
 name = "libc"
