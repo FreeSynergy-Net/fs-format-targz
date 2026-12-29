@@ -71,7 +71,7 @@ dependencies = [
 [[package]]
 name = "fs-lib-package-spec"
 version = "0.1.0"
-source = "registry+https://github.com/FreeSynergy-Net/fs-crates"
+source = "sparse+https://raw.githubusercontent.com/FreeSynergy-Net/Repository/main/crates/"
 checksum = "5b394a0e5fa94245ebe3ad9b1eee0f5cb885f704ef223ef114a2722da0272ca7"
 
 [[package]]
